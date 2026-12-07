@@ -13,7 +13,6 @@ const YF_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.ya
 const PROXIES = [
   (u) => u,
   (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-  (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
 ];
 
 const cache = new Map();
@@ -34,12 +33,21 @@ export function cacheSet(key, value) {
   return value;
 }
 
-async function nativeHttp(url, timeout = 15000) {
+async function nativeHttp(url, timeout = 12000) {
   const Cap = typeof window !== 'undefined' ? window.Capacitor : null;
   const P = Cap && (Cap.Plugins?.CapacitorHttp || Cap.CapacitorHttp);
-  if (!P) return null;
+  if (!P || typeof P.get !== 'function') return null;
+  // Batas waktu keras: kalau promise native tidak pernah selesai (dulu membuat seluruh
+  // pemindaian menggantung → panel tidak pernah diperbarui), kita menyerah lalu pakai fetch.
+  let call;
   try {
-    const res = await P.get({ url, headers: { 'User-Agent': 'Mozilla/5.0' }, connectTimeout: timeout, readTimeout: timeout });
+    call = P.get({ url, headers: { 'User-Agent': 'Mozilla/5.0' }, connectTimeout: timeout, readTimeout: timeout });
+  } catch (e) { return null; }
+  try {
+    const res = await Promise.race([
+      call.catch(() => null),
+      new Promise((resolve) => setTimeout(() => resolve(null), timeout + 1500)),
+    ]);
     if (res && res.status >= 200 && res.status < 400) {
       return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
     }
@@ -47,7 +55,7 @@ async function nativeHttp(url, timeout = 15000) {
   } catch (e) { return null; }
 }
 
-async function fetchText(url, timeout = 15000) {
+async function fetchText(url, timeout = 10000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeout);
   try {
@@ -57,7 +65,7 @@ async function fetchText(url, timeout = 15000) {
   } catch (e) { return null; } finally { clearTimeout(t); }
 }
 
-export async function httpText(url, { timeout = 15000, retryProxies = true } = {}) {
+export async function httpText(url, { timeout = 10000, retryProxies = true } = {}) {
   const native = await nativeHttp(url, timeout);
   if (native) return native;
   const direct = await fetchText(url, timeout);

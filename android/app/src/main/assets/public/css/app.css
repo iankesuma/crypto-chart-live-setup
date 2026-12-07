@@ -352,6 +352,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .warn.r { color: var(--short); background: rgba(234,57,67,.08); border-color: rgba(234,57,67,.25); }
 .warn > span:first-child { font-weight: 700; white-space: nowrap; }
 
+#toast, .modal:not(.show) { pointer-events: none; }
 #toast {
   position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px);
   background: #1b2230; border: 1px solid var(--border2); color: var(--text);
@@ -384,8 +385,12 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
   position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
   background: rgba(4, 6, 9, .72); backdrop-filter: blur(3px); padding: 20px;
   opacity: 0; transition: opacity .18s;
+  /* WAJIB: atribut [hidden] kalah oleh display:flex di atas, dan overlay transparan
+     yang tetap menangkap sentuhan membuat SELURUH aplikasi tidak bisa diklik. */
+  pointer-events: none;
 }
-.modal.show { opacity: 1; }
+.modal[hidden] { display: none; }
+.modal.show { opacity: 1; pointer-events: auto; }
 .modal-box {
   width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--border2);
   border-radius: 16px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6);
@@ -403,4 +408,20 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
   main { margin: 0 auto; width: 100%; }
   .pairbar, .jumpnav { padding-left: max(12px, calc((100vw - 760px) / 2)); padding-right: max(12px, calc((100vw - 760px) / 2)); }
   body { background: radial-gradient(1200px 600px at 50% -10%, #0d1219, var(--bg)); }
+}
+
+/* ---------------- perkakas diagnosa (tidak boleh menelan sentuhan) ---------------- */
+#errbar {
+  position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 95; pointer-events: none;
+  background: rgba(234, 57, 67, .16); border: 1px solid rgba(234, 57, 67, .5);
+  color: #ffd7d9; font-family: var(--mono); font-size: 10.5px; line-height: 1.45;
+  border-radius: 10px; padding: 8px 10px; backdrop-filter: blur(6px);
+  max-height: 30vh; overflow: hidden;
+}
+#errbar[hidden] { display: none; }
+.bootfail {
+  margin: 18px 12px; padding: 14px;
+  background: rgba(234, 57, 67, .12); border: 1px solid rgba(234, 57, 67, .45);
+  border-radius: 12px; font-size: 12.5px; line-height: 1.5; color: #ffd7d9;
 }

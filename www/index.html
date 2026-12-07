@@ -94,7 +94,21 @@
     </div>
   </div>
 </div>
+<div id="errbar" hidden></div>
 <div id="toast"></div>
+<script>
+// Pengawas boot: kalau modul ES tidak jalan sama sekali di WebView perangkat,
+// tampilkan sebabnya, bukan halaman yang diam tanpa penjelasan.
+window.__booted = false;
+setTimeout(function () {
+  if (window.__booted) return;
+  var d = document.createElement('div');
+  d.className = 'bootfail';
+  d.innerHTML = '<b>Aplikasi gagal memulai</b><br>Skrip tidak berjalan di WebView perangkat ini. ' +
+    'Perbarui "Android System WebView" / Chrome di Play Store (butuh versi 80+), lalu buka ulang aplikasi.';
+  document.body.appendChild(d);
+}, 5000);
+</script>
 <script type="module" src="js/ui/app.js"></script>
 </body>
 </html>

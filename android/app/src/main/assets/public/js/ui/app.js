@@ -8,6 +8,22 @@ import * as store from '../core/store.js';
 import * as P from '../data/providers.js';
 import { drawChart, drawRsiMini } from './chart.js';
 
+// ---------------------------------------------------------------- diagnosa
+function showErr(msg) {
+  const b = document.getElementById('errbar');
+  if (!b) return;
+  b.hidden = false;
+  b.textContent = '⚠ ' + String(msg).slice(0, 300);
+}
+window.addEventListener('error', (e) => {
+  showErr(`${e.message} @ ${String(e.filename || '').split('/').pop()}:${e.lineno}`);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason;
+  showErr('Promise: ' + (r && (r.stack || r.message) ? (r.message || r.stack) : r));
+});
+window.__booted = true;
+
 // ---------------------------------------------------------------- util
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -52,7 +68,8 @@ function askConfirm(title, text, okLabel = 'Ya, lanjut') {
     $('#modalText').textContent = text;
     $('#modalOk').textContent = okLabel;
     m.hidden = false;
-    requestAnimationFrame(() => m.classList.add('show'));
+    void m.offsetWidth; // paksa reflow agar transisi opacity tetap jalan
+    m.classList.add('show'); // sinkron: di WebView, rAF bisa tidak pernah terpanggil
     const onClick = (e) => {
       const b = e.target.closest('[data-modal]');
       if (!b) return;
@@ -643,6 +660,7 @@ function renderPaper() {
     <div class="row"><span class="k">Aturan risiko</span><span class="v">1% saldo · maks 1 posisi/pair</span></div>
     <div class="row"><span class="k">Run terakhir</span><span class="v">${lastRunTxt} · ${S.paper.history.length} trade tercatat</span></div>
     <div class="row"><span class="k">Run berikutnya</span><span class="v mono" id="nextRun">—</span></div>
+    <div class="row"><span class="k">Data siap untuk mesin</span><span class="v ${Object.keys(S.scan).length >= 20 ? '' : 'down'}">${Object.keys(S.scan).length}/40 pair</span></div>
     <div class="row"><span class="k">Rem konsentrasi</span><span class="v ${brake ? 'down' : 'muted'}">${brake ? 'AKTIF — risiko 0,5%' : 'tidak aktif'}</span></div>
     ${lastReport ? `<div class="row"><span class="k">Sebaran run terakhir</span><span class="v">${lastReport.longs}L / ${lastReport.shorts}S / ${lastReport.waits}T</span></div>` : ''}
     <div style="display:flex;gap:8px;margin-top:10px">
@@ -820,17 +838,30 @@ function updateOwnPreview() {
 function bindCrosshair(canvas) {
   if (canvas._bound) return;
   canvas._bound = true;
-  canvas.addEventListener('pointermove', (e) => {
+  let raf = 0;
+  let lastIdx = null;
+  const paint = (clientX) => {
     const g = canvas._geom;
     if (!g || !canvas._opts) return;
     const rect = canvas.getBoundingClientRect();
-    const idx = (e.clientX - rect.left - g.padL) / g.cw - 0.5;
-    canvas._cross = clamp(idx, 0, g.n - 1);
-    drawChart(canvas, canvas._opts);
+    const idx = Math.round(clamp((clientX - rect.left - g.padL) / g.cw - 0.5, 0, g.n - 1));
+    if (idx === lastIdx) return; // hanya gambar ulang bila candle yang disorot berubah
+    lastIdx = idx;
+    canvas._cross = idx;
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; if (canvas._opts) drawChart(canvas, canvas._opts); });
+  };
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return; // jangan redraw saat jari menggulir halaman
+    paint(e.clientX);
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') paint(e.clientX);
   });
   canvas.addEventListener('pointerleave', () => {
-    if (canvas._cross == null) return;
+    if (canvas._cross == null) { lastIdx = null; return; }
     canvas._cross = null;
+    lastIdx = null;
     if (canvas._opts) drawChart(canvas, canvas._opts);
   });
 }
@@ -917,12 +948,16 @@ async function scanAll() {
   const worker = async () => {
     while (queue.length) {
       const i0 = queue.shift();
-      await scanOne(i0);
+      await withTimeout(scanOne(i0), 12000); // satu pair tidak boleh menahan seluruh pindai
       done++;
       if (done % 5 === 0) { renderPairBar(); refreshScreener(); }
     }
   };
-  await Promise.all(Array.from({ length: 5 }, worker));
+  // batas waktu keseluruhan: pemindaian SELALU selesai, sehingga mesin paper tetap bisa jalan
+  await Promise.race([
+    Promise.all(Array.from({ length: 5 }, worker)),
+    new Promise((r) => setTimeout(r, 40000)),
+  ]);
   S.scanning = false;
   S.scanAt = Date.now();
   renderPairBar();
@@ -1061,7 +1096,7 @@ document.addEventListener('click', (e) => {
       copyText(txt).then((ok) => toast(ok ? 'Setup disalin ke clipboard' : 'Clipboard tidak tersedia di perangkat ini'));
       break;
     }
-    case 'goSetup': $('#panel-setup').scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'goSetup': scrollToPanel('setup'); break;
     case 'ruleVersion':
       S.paper.ruleVersion = val; savePaper(); renderPaper(); loadPair();
       toast(`Aturan ${val} dipilih`);
@@ -1110,11 +1145,24 @@ document.addEventListener('input', (e) => {
   }
 });
 
+function scrollToPanel(id) {
+  const el = $('#panel-' + id);
+  if (!el) return;
+  const topH = $('.topbar')?.getBoundingClientRect().height || 56;
+  const navH = $('#jumpnav')?.getBoundingClientRect().height || 46;
+  const y = Math.max(0, el.getBoundingClientRect().top + window.scrollY - topH - navH - 6);
+  const before = window.scrollY;
+  try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, y); }
+  // Jaring pengaman: sebagian WebView mengabaikan behavior:'smooth' tanpa error.
+  setTimeout(() => {
+    if (Math.abs(window.scrollY - before) < 8 && Math.abs(window.scrollY - y) > 8) window.scrollTo(0, y);
+  }, 280);
+}
+
 $('#jumpnav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]');
   if (!b) return;
-  const id = b.dataset.go;
-  $('#panel-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  scrollToPanel(b.dataset.go);
   [...document.querySelectorAll('.jbtn')].forEach(x => x.classList.toggle('on', x === b));
 });
 
@@ -1183,10 +1231,11 @@ function syncTopbarHeight() {
   window.__S = S;
   syncTopbarHeight();
   window.__runEngine = () => maybeRunEngine(true);
+  // konteks (berita, kalender, F&G) paralel — jangan menunggu pindai 40 pair selesai
+  loadContext();
   await loadPair();
   loadTickers();
   await scanAll();
-  loadContext();
   tickOwn();
 
   setInterval(() => maybeRunEngine(), 60 * 1000);
