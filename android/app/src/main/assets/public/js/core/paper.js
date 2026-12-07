@@ -165,43 +165,53 @@ export function closePosition(state, pos, price, result, reason, now = Date.now(
 // market[pair] = { price, atr, candles: [{t,o,h,l,c,v}], verdict, score }
 // ---------------------------------------------------------------------------
 export function managePosition(state, pos, mk, ruleVersion, now) {
-  const candles = (mk.candles || []).filter(c => c.t > pos.lastChecked - 1);
-  const list = candles.length ? candles : (mk.candles || []).slice(-1);
-  const g = GEOMETRY[ruleVersion] || GEOMETRY.v3;
+  // Aturan yang berlaku untuk posisi ini = aturan saat ia dibuka (bukan aturan yang dipilih sekarang),
+  // supaya mengganti v3 -> v1 tidak diam-diam mematikan BE/partial close posisi lama.
+  const g = GEOMETRY[pos.ruleVersion] || GEOMETRY[ruleVersion] || GEOMETRY.v3;
   const verdictDir = mk.verdict === 'LONG' ? 1 : mk.verdict === 'SHORT' ? -1 : 0;
 
-  for (const c of list) {
+  // Hanya candle yang benar-benar baru sejak pemeriksaan terakhir (candle pembentuk sudah dibuang oleh pemanggil),
+  // lalu satu bar sintetis dari harga live — mesin 5 menit memeriksa sentuhan harga terkini, bukan candle masa depan.
+  const bars = (mk.candles || []).filter(c => c.t > pos.lastChecked);
+  if (mk.price != null && Number.isFinite(mk.price)) {
+    bars.push({ t: now, o: mk.price, h: mk.price, l: mk.price, c: mk.price, synthetic: true });
+  }
+  if (!bars.length) return; // tidak ada data baru → jangan menebak sentuhan
+
+  const stillSupports = () => verdictDir === pos.dir
+    || (mk.score != null && Math.sign(mk.score) === pos.dir && Math.abs(mk.score) >= THRESHOLD);
+
+  const bePrice = pos.entry + pos.dir * 0.1 * pos.atr;
+
+  for (const c of bars) {
     if (state.positions.indexOf(pos) < 0) break;
     const hitSL = pos.dir > 0 ? c.l <= pos.sl : c.h >= pos.sl;
     const hitTp1 = pos.dir > 0 ? c.h >= pos.tp1 : c.l <= pos.tp1;
     const hitTp2 = pos.dir > 0 ? c.h >= pos.tp2 : c.l <= pos.tp2;
     const hitTp3 = pos.dir > 0 ? c.h >= pos.tp3 : c.l <= pos.tp3;
 
-    // SL dicek lebih dulu (konservatif: worst case dalam satu candle)
-    if (hitSL && !pos.tp1Hit) {
-      closePosition(state, pos, pos.sl, pos.beMoved ? 'BE' : 'SL', pos.beMoved ? 'SL sudah di break-even' : 'kena stop loss', now);
-      break;
-    }
-    if (hitSL && pos.tp1Hit) {
-      closePosition(state, pos, pos.sl, 'BE', 'SL break-even setelah TP1', now);
+    // SL dicek lebih dulu (konservatif: worst case di dalam satu bar)
+    if (hitSL) {
+      if (pos.beMoved) closePosition(state, pos, pos.sl, 'BE', 'SL break-even setelah TP1', now);
+      else closePosition(state, pos, pos.sl, 'SL', 'kena stop loss', now);
       break;
     }
     if (hitTp3) { closePosition(state, pos, pos.tp3, 'TP3', 'target terjauh', now); break; }
 
     if (hitTp1 && !pos.tp1Hit) {
       pos.tp1Hit = true;
-      const counterQuick = pos.kind === 'recovery_counter' && g.counterCloseAtTp1;
-      if (counterQuick) { closePosition(state, pos, pos.tp1, 'TP1', 'leg COUNTER ditutup penuh di TP1 (v3)', now); break; }
-      const stillSupports = verdictDir === pos.dir || (mk.score != null && Math.sign(mk.score) === pos.dir && Math.abs(mk.score) >= THRESHOLD);
-      if (!stillSupports) {
+      if (pos.kind === 'recovery_counter' && g.counterCloseAtTp1) {
+        closePosition(state, pos, pos.tp1, 'TP1', 'leg COUNTER ditutup penuh di TP1 (v3)', now);
+        break;
+      }
+      if (!stillSupports()) {
         closePosition(state, pos, pos.tp1, 'TP1', 'verdict melemah/berbalik → amankan', now);
         break;
       }
-      // TAHAN: amankan sebagian sesuai aturan
       const securePct = g.secure[0] || 0;
       if (securePct > 0) closePosition(state, pos, pos.tp1, 'TP1', `amankan ${(securePct * 100).toFixed(0)}% di TP1`, now, securePct);
       if (g.beAfterTp1 && !pos.beMoved) {
-        pos.sl = pos.entry + pos.dir * 0.1 * pos.atr;
+        pos.sl = bePrice;
         pos.beMoved = true;
         state.notifications = [{ at: now, type: 'be', pair: pos.pair, text: `SL digeser ke break-even @ ${pos.sl.toFixed(pos.dec)} setelah TP1` }, ...state.notifications].slice(0, 80);
       }
@@ -209,8 +219,7 @@ export function managePosition(state, pos, mk, ruleVersion, now) {
 
     if (hitTp2 && pos.tp1Hit && !pos.tp2Hit) {
       pos.tp2Hit = true;
-      const stillSupports = verdictDir === pos.dir || (mk.score != null && Math.sign(mk.score) === pos.dir && Math.abs(mk.score) >= THRESHOLD);
-      if (!stillSupports) { closePosition(state, pos, pos.tp2, 'TP2', 'verdict tidak lagi mendukung → amankan sisa', now); break; }
+      if (!stillSupports()) { closePosition(state, pos, pos.tp2, 'TP2', 'verdict tidak lagi mendukung → amankan sisa', now); break; }
       const securePct = g.secure[1] || 0;
       if (securePct > 0) closePosition(state, pos, pos.tp2, 'TP2', `amankan ${(securePct * 100).toFixed(0)}% sisa di TP2`, now, securePct);
     }

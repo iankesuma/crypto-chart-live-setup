@@ -446,6 +446,18 @@ export function computeVerdict(opts) {
     for (const g of gates.blocking) reasons.push(`Gate ${g.n} — ${g.name}: ${g.detail}`);
   } else {
     verdict = score > 0 ? 'LONG' : 'SHORT';
+    // alasan positif: tanpa ini panel untuk LONG/SHORT kosong alasan
+    const topFams = Object.entries(fam.parts)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 2)
+      .map(([k, v]) => `${FAMILY_LABEL[k]} ${v > 0 ? '+' : ''}${v}`)
+      .join(' · ');
+    reasons.push(`Skor ${score > 0 ? '+' : ''}${score} melewati ambang ${THRESHOLD} → arah ${verdict}`);
+    reasons.push(`Pendorong terbesar: ${topFams}`);
+    reasons.push(htfRes.bias === 0
+      ? 'Bias timeframe besar netral — tidak menahan arah'
+      : `Bias timeframe besar ${htfRes.bias > 0 ? 'bullish' : 'bearish'}, searah sinyal`);
+    reasons.push('Ketujuh gate lolos: tidak ada veto waktu maupun harga entry');
   }
 
   const setup = dir !== 0 ? buildSetup(ind, score >= 0 ? 1 : -1, ruleVersion, { dec: instrument?.d ?? 4 }) : null;

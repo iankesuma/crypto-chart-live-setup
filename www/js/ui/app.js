@@ -6,14 +6,15 @@ import { ensurePaperState, cyclePaper, paperStats, groupHistoryByPair, PAPER } f
 import { ensureOwnState, ownPreview, startSim, tickSims, closeSim, ownStats } from '../core/ownsim.js';
 import * as store from '../core/store.js';
 import * as P from '../data/providers.js';
-import { drawChart, drawRsiMini, drawSpark } from './chart.js';
+import { drawChart, drawRsiMini } from './chart.js';
 
 // ---------------------------------------------------------------- util
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const num = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
-const pct = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`);
-const money = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(d)}`);
+const LOC = 'id-ID';
+const num = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d }));
+const pct = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${num(v, d)}%`);
+const money = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v < 0 ? '−' : ''}$${num(Math.abs(v), d)}`);
 const dirCls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : 'flat');
 const arrow = (v) => (v > 0 ? '↑' : v < 0 ? '↓' : '→');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -24,6 +25,44 @@ function toast(msg, ms = 2200) {
   t.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+
+async function copyText(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch (e) { /* lanjut fallback */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) { return false; }
+}
+
+function askConfirm(title, text, okLabel = 'Ya, lanjut') {
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    if (!m) return resolve(false);
+    $('#modalTitle').textContent = title;
+    $('#modalText').textContent = text;
+    $('#modalOk').textContent = okLabel;
+    m.hidden = false;
+    requestAnimationFrame(() => m.classList.add('show'));
+    const onClick = (e) => {
+      const b = e.target.closest('[data-modal]');
+      if (!b) return;
+      m.classList.remove('show');
+      m.hidden = true;
+      m.removeEventListener('click', onClick);
+      resolve(b.dataset.modal === 'ok');
+    };
+    m.addEventListener('click', onClick);
+  });
 }
 
 const IND_GROUPS = [
@@ -52,6 +91,8 @@ const S = {
   signal: null,
   classFilter: 'all',
   loadingPair: false,
+  dataError: null,
+  drawers: { ind: false, screener: true, signal: false },
   scanning: false,
   scanAt: 0,
   paperBusy: false,
@@ -68,9 +109,10 @@ function tickClock() {
   const now = Date.now();
   const wib = new Date(now + 7 * 3600e3);
   $('#clock').textContent = `${String(wib.getUTCHours()).padStart(2, '0')}:${String(wib.getUTCMinutes()).padStart(2, '0')}:${String(wib.getUTCSeconds()).padStart(2, '0')} WIB`;
-  const ms = marketStatus(ins(), now);
+  const i0 = ins();
+  const ms = marketStatus(i0, now);
   const el = $('#mktstatus');
-  el.textContent = ms.label;
+  el.textContent = ms.open ? (i0.cls === 'crypto' ? 'BUKA 24 JAM' : 'PASAR BUKA') : 'PASAR TUTUP';
   el.style.color = ms.open ? '#16c784' : '#f0b90b';
   const cd = $('#cd');
   if (cd) {
@@ -161,6 +203,30 @@ function rsiLabel(v) {
   return ['Netral', 'flat'];
 }
 
+function screenerRowsHtml() {
+  const rows = Object.entries(S.scan)
+    .filter(([, v]) => v.rsi != null)
+    .sort((a, b) => a[1].rsi - b[1].rsi);
+  if (!rows.length) return '<div class="loading"><span class="spinner"></span> memindai 40 instrumen…</div>';
+  return rows.map(([code, v]) => {
+    const col = v.rsi <= 30 ? '#16c784' : v.rsi >= 70 ? '#ea3943' : '#f0b90b';
+    const vt = v.verdict === 'LONG' ? 'L' : v.verdict === 'SHORT' ? 'S' : 'T';
+    return `<div class="pairrow" data-act="pair" data-val="${code}">
+      <span class="code">${code}</span>
+      <span class="barwrap"><i style="width:${clamp(v.rsi, 0, 100)}%;background:${col}"></i></span>
+      <span class="rsi" style="color:${col}">${v.rsi.toFixed(1)}</span>
+      <span class="sc ${v.verdict === 'LONG' ? 'up' : v.verdict === 'SHORT' ? 'down' : 'muted'}">${vt}${v.score != null ? (v.score > 0 ? '+' : '') + v.score : ''}</span>
+    </div>`;
+  }).join('');
+}
+
+function refreshScreener() {
+  const box = $('#screenerList');
+  if (box) box.innerHTML = screenerRowsHtml();
+  const cnt = $('#screenerCount');
+  if (cnt) cnt.textContent = `${Object.keys(S.scan).length}/40`;
+}
+
 function renderData() {
   const i0 = ins();
   const tf = S.settings.chartTF;
@@ -181,7 +247,12 @@ function renderData() {
       ${['5m', '15m', '1h', '4h', '1d', '1w'].map(t => `<button class="tfbtn ${t === tf ? 'on' : ''}" data-act="chartTF" data-val="${t}">${tfLabel(t)}</button>`).join('')}
       <span class="countdown" id="cd"><span class="dot"></span> —</span>
     </div>
-    <div class="chartwrap"><canvas id="chart"></canvas></div>
+    <div class="chartwrap">
+      <canvas id="chart"></canvas>
+      ${ind ? '' : `<div class="chart-empty">${S.loadingPair
+        ? '<span class="spinner"></span> memuat candle…'
+        : `<b>Chart tidak tersedia</b><div class="tiny dim" style="margin:4px 0 8px">${esc(S.dataError || 'Data candle belum termuat')}</div><button class="btn sm" data-act="retryPair">Muat ulang</button>`}</div>`}
+    </div>
     <div class="emalegend">
       <span><i style="background:#f0b90b"></i>EMA20 ${ind ? num(ind.ema20Now, i0.d) : '—'}</span>
       <span><i style="background:#3b82f6"></i>EMA50 ${ind ? num(ind.ema50Now, i0.d) : '—'}</span>
@@ -195,17 +266,17 @@ function renderData() {
     <div class="row"><span class="k">Pola candle</span><span class="v">${ind?.pattern?.name ? esc(ind.pattern.name) : 'tidak ada pola jelas'}</span></div>
   </div>
 
-  <details class="sub" ${S.openInd ? 'open' : ''} id="indDrawer">
+  <details class="sub" data-drawer="ind" ${S.drawers.ind ? 'open' : ''} id="indDrawer">
     <summary>25 indikator <span class="tag m">toggle</span><span class="chev">▶</span></summary>
     <div class="body">
       <p class="footnote" style="margin-top:0">Toggle adalah soal keterbacaan chart — yang menentukan skor Verdict adalah penilaian per keluarga, bukan berapa indikator menyala.</p>
       ${IND_GROUPS.map(grp => `
         <div class="hrlabel">${grp.g}</div>
         ${grp.items.map(([key, label]) => `
-          <div class="tog">
+          <button class="tog" data-act="toggleInd" data-val="${key}" aria-pressed="${ovTgl[key] ? 'true' : 'false'}">
             <span>${label}${['rsi', 'macd', 'stoch', 'rsiDiv', 'willr', 'cci', 'mfi', 'atr', 'adx', 'obv', 'vwap', 'volMa', 'funding', 'oi'].includes(key) ? ' <span class="dim tiny">panel</span>' : ''}</span>
-            <button class="sw ${ovTgl[key] ? 'on' : ''}" data-act="toggleInd" data-val="${key}" aria-label="${label}"></button>
-          </div>`).join('')}`).join('')}
+            <span class="sw ${ovTgl[key] ? 'on' : ''}"></span>
+          </button>`).join('')}`).join('')}
     </div>
   </details>`;
 
@@ -223,33 +294,19 @@ function renderData() {
     <p class="footnote">Baca tiga hal: nilai, label, dan arah perjalanan. RSI 58 yang naik dari 35 bercerita berbeda dengan RSI 58 yang turun dari 78.</p>
   </div>`;
 
-  const scanRows = Object.entries(S.scan)
-    .filter(([, v]) => v.rsi != null)
-    .sort((a, b) => a[1].rsi - b[1].rsi);
+  const scrHtml = screenerRowsHtml();
   const screener = `
-  <details class="sub" ${S.openScreener !== false ? 'open' : ''}>
-    <summary>Screener RSI 1 jam <span class="tag m">${scanRows.length}/40</span><span class="chev">▶</span></summary>
+  <details class="sub" data-drawer="screener" ${S.drawers.screener ? 'open' : ''}>
+    <summary>Screener RSI 1 jam <span class="tag m" id="screenerCount">${Object.keys(S.scan).length}/40</span><span class="chev">▶</span></summary>
     <div class="body">
       <p class="footnote" style="margin-top:0">Urut terendah → tertinggi. Ekstrem di screener adalah undangan menyelidiki, bukan sinyal entry.</p>
-      <div class="scrollbox">
-        ${scanRows.map(([code, v]) => {
-          const i1 = getInstrument(code);
-          const col = v.rsi <= 30 ? '#16c784' : v.rsi >= 70 ? '#ea3943' : '#f0b90b';
-          const vt = v.verdict === 'LONG' ? 'L' : v.verdict === 'SHORT' ? 'S' : 'T';
-          return `<div class="pairrow" data-act="pair" data-val="${code}">
-            <span class="code">${code}</span>
-            <span class="barwrap"><i style="width:${clamp(v.rsi, 0, 100)}%;background:${col}"></i></span>
-            <span class="rsi" style="color:${col}">${v.rsi.toFixed(1)}</span>
-            <span class="sc ${v.verdict === 'LONG' ? 'up' : v.verdict === 'SHORT' ? 'down' : 'muted'}">${vt}${v.score != null ? (v.score > 0 ? '+' : '') + v.score : ''}</span>
-          </div>`;
-        }).join('') || '<div class="loading"><span class="spinner"></span> memindai 40 instrumen…</div>'}
-      </div>
+      <div class="scrollbox" id="screenerList">${scrHtml}</div>
     </div>
   </details>`;
 
   const sig = S.signal;
   const signalCard = sig ? `
-  <details class="sub" ${S.openSignal ? 'open' : ''}>
+  <details class="sub" data-drawer="signal" ${S.drawers.signal ? 'open' : ''}>
     <summary>Ringkasan sinyal <span class="tag ${sig.overall === 'BULLISH' ? 'g' : sig.overall === 'BEARISH' ? 'r' : 'm'}">${sig.overall}</span><span class="chev">▶</span></summary>
     <div class="body">
       <div class="grid3" style="margin-bottom:8px">
@@ -299,7 +356,7 @@ function renderData() {
 
   const news = S.news;
   const newsCard = `<div class="card">
-    <div class="card-h"><h3>Berita kripto</h3><span class="hint">${news ? news.items.length + ' judul' : 'memuat…'}</span></div>
+    <div class="card-h"><h3>Berita kripto</h3><span class="hint">${news?.items?.length ? news.items.length + ' judul' : (S.contextTried ? 'tidak tersedia' : 'memuat…')}</span></div>
     <div class="news">
       ${news?.items?.length ? news.items.slice(0, 8).map(n => `<div class="newsitem">
         <span class="src">${esc(n.src).slice(0, 11)}</span>
@@ -368,7 +425,10 @@ function renderVerdict() {
   const brake = share > PAPER.brakeThreshold;
 
   if (!v) {
-    $('#verdictBody').innerHTML = `<div class="card"><div class="loading"><span class="spinner"></span> menghitung verdict ${i0.code}…</div></div>`;
+    const body = S.dataError
+      ? `<div class="empty"><b style="color:var(--short)">Data tidak tersedia</b><br>${esc(S.dataError)}<br><br><button class="btn sm" data-act="retryPair">Muat ulang</button></div>`
+      : `<div class="loading"><span class="spinner"></span> menghitung verdict ${i0.code}…</div>`;
+    $('#verdictBody').innerHTML = `<div class="card">${body}</div>`;
     return;
   }
 
@@ -478,7 +538,10 @@ function renderSetup() {
   const i0 = ins();
   const v = S.view;
   if (!v || !v.setup) {
-    $('#setupBody').innerHTML = `<div class="card"><div class="empty">${v ? 'Verdict TUNGGU — belum ada tangga setup. Level baru digambar setelah arah diputuskan (skor ≥ ' + THRESHOLD + ' dan lolos gate).' : 'menghitung…'}</div>
+    const emptyMsg = S.dataError
+      ? `Data tidak tersedia — ${esc(S.dataError)}`
+      : (v ? 'Verdict TUNGGU — belum ada tangga setup. Level baru digambar setelah arah diputuskan (skor ≥ ' + THRESHOLD + ' dan lolos gate).' : 'menghitung…');
+    $('#setupBody').innerHTML = `<div class="card"><div class="empty">${emptyMsg}${S.dataError ? '<br><br><button class="btn sm" data-act="retryPair">Muat ulang</button>' : ''}</div>
       ${v && v.score != null ? `<p class="footnote">Skor sekarang ${v.score > 0 ? '+' : ''}${v.score}. ${v.blocked ? 'Gate masih menahan; tangga akan muncul setelah gate lepas.' : `Butuh |skor| ≥ ${THRESHOLD} untuk LONG/SHORT.`}</p>` : ''}</div>`;
     return;
   }
@@ -490,8 +553,16 @@ function renderSetup() {
   };
   const [stTxt, stTone, stNote] = statusMap[s.status];
 
+  const tentative = v.verdict === 'TUNGGU';
+  const banner = tentative ? `<div class="warn" style="margin-bottom:10px">
+      <span>Rencana, bukan perintah</span>
+      <span>Verdict masih TUNGGU${v.waitType === 'tertahan_gate' ? ` — gate ${v.blockingGates.map(g => g.n).join(', ')} menahan` : ''}.
+      Tangga ini adalah titik di mana setup berlaku bila arah dan gate terpenuhi; jangan dieksekusi sebelum badge Verdict berubah.</span>
+    </div>` : '';
+
   const card = `
   <div class="card">
+    ${banner}
     <div class="card-h"><h3>${i0.code} · ${s.side} tangga setup</h3><span class="tag ${s.side === 'LONG' ? 'g' : 'r'}">${s.versionName}</span></div>
     <div class="chartwrap"><canvas id="setupChart"></canvas></div>
     <div class="emalegend">
@@ -609,8 +680,9 @@ function renderPaper() {
     const open = !!S.openAcc[g.pair];
     const rows = g.trades.slice(0, 25).map(h => {
       const d = new Date(h.closedAt + 7 * 3600e3);
+      const mins = Math.max(1, Math.round((h.durationMs || 0) / 60000));
       return `<div class="row" style="font-size:11px">
-        <span class="k mono">${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} · <span class="${h.dir > 0 ? 'up' : 'down'}">${h.dir > 0 ? 'L' : 'S'}</span> ${h.result}</span>
+        <span class="k mono">${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} · <span class="${h.dir > 0 ? 'up' : 'down'}">${h.dir > 0 ? 'L' : 'S'}</span> ${h.result} · ${mins}m</span>
         <span class="v ${dirCls(h.pnl)}">${money(h.pnl)} <span class="dim">${(h.rMultiple || 0).toFixed(2)}R</span></span>
       </div>`;
     }).join('');
@@ -656,7 +728,7 @@ function ownCalcBlock() {
     <div class="stat"><div class="l">Risiko ke SL</div><div class="n down">${money(prev.riskAmount)}</div><div class="s">jarak SL ${prev.slDistPct.toFixed(2)}%</div></div>
     <div class="stat"><div class="l">Alokasi / notional</div><div class="n ${prev.warnOverCapital ? 'down' : ''}">${money(prev.alloc)}</div><div class="s">${prev.allocPct.toFixed(1)}% modal</div></div>
     <div class="stat"><div class="l">Kuantitas</div><div class="n">${num(prev.qty, 4)}</div><div class="s">spot 1×</div></div>
-    <div class="stat"><div class="l">SL → TP1</div><div class="n">${num(prev.sl, i0.d)}</div><div class="s">TP1 ${num(prev.tp1, i0.d)}</div></div>
+    <div class="stat"><div class="l">SL</div><div class="n">${num(prev.sl, i0.d)}</div><div class="s">TP1 ${num(prev.tp1, i0.d)}</div></div>
   </div>
   <div class="row"><span class="k">TP2 / TP3</span><span class="v">${num(prev.tp2, i0.d)} / ${num(prev.tp3, i0.d)} · ${prev.rr.tp3.toFixed(2)}R</span></div>
   ${prev.warnOverCapital ? `<div class="warn r">Alokasi melebihi modal (${prev.allocPct.toFixed(1)}% modal). Bukan error rumus: jarak SL sempit membuat alokasi membesar. Turunkan % risiko bila tidak nyaman.</div>` : ''}
@@ -764,25 +836,35 @@ function bindCrosshair(canvas) {
 }
 
 // ---------------------------------------------------------------- data loading
+let loadSeq = 0;
+
 async function loadPair(force = false) {
+  const seq = ++loadSeq;
   const i0 = ins();
-  S.loadingPair = true;
-  renderPairBar();
-  if (!S.view || S.view.pair !== i0.code) {
-    $('#verdictBody').innerHTML = `<div class="card"><div class="loading"><span class="spinner"></span> memuat candle ${i0.code}…</div></div>`;
-    $('#setupBody').innerHTML = `<div class="card"><div class="loading"><span class="spinner"></span> memuat…</div></div>`;
-  }
   const tfV = S.settings.verdictTF;
-  const need = new Set([S.settings.chartTF, tfV, htfFor(tfV), ...(MTF_SET[tfV] || [])]);
-  if (S.candlesPair !== i0.code) { S.candlesByTF = {}; S.candlesPair = i0.code; } // jangan pakai candle pair lain
+  if (S.candlesPair !== i0.code) { S.candlesByTF = {}; S.candlesPair = i0.code; }
+
+  // status memuat dipasang SEBELUM menunggu jaringan: jangan pernah menampilkan
+  // verdict pair lama di bawah nama pair baru.
+  S.loadingPair = true;
+  S.view = null;
+  S.chartInd = null;
+  S.signal = null;
+  S.dataError = null;
+  S.fundingDataset = S.funding[i0.code] || null;
+  renderPairBar(); renderData(); renderVerdict(); renderSetup(); renderOwn();
+
+  const need = [...new Set([S.settings.chartTF, tfV, htfFor(tfV), ...(MTF_SET[tfV] || [])])];
   const map = { ...S.candlesByTF };
-  await Promise.all([...need].map(async t => {
+  await Promise.all(need.map(async (t) => {
     if (!force && map[t]) return;
-    const r = await P.fetchCandles(i0, t);
-    if (r) map[t] = r.candles;
+    const r = await withTimeout(P.fetchCandles(i0, t), 14000);
+    if (r && r.candles && r.candles.length) map[t] = r.candles;
   }));
+  if (seq !== loadSeq) return; // pair sudah diganti saat menunggu → buang hasil usang
   S.candlesByTF = map;
 
+  const ms = marketStatus(i0);
   const ctx = {
     htfTF: htfFor(tfV),
     nowMs: Date.now(),
@@ -790,24 +872,32 @@ async function loadPair(force = false) {
     oiChangePct: S.funding[i0.code]?.oiChangePct ?? null,
     blackout: P.blackoutCheck(S.calendar, i0.cls === 'crypto' ? 'USD' : i0.base, Date.now()),
   };
-  const ms = marketStatus(i0);
   const v = computeVerdict({
     candlesByTF: map, tf: tfV, pair: i0.code, instrument: i0, ctx,
     ruleVersion: S.paper.ruleVersion, mtfSet: MTF_SET[tfV], marketOpen: ms.open,
     staleReason: `${ms.label} — verdict memakai data terakhir`,
   });
-  S.view = v.ok ? v : null;
+
+  if (v.ok) {
+    S.view = v;
+  } else {
+    S.view = null;
+    const label = tfLabel(tfV);
+    S.dataError = `Candle ${label} ${i0.code} tidak bisa dimuat. Sumber data tidak menjawab, atau instrumen ini tidak menyediakan timeframe ${label}. Coba lagi atau pilih pair/timeframe lain.`;
+  }
   S.chartInd = map[S.settings.chartTF] ? computeIndicators(map[S.settings.chartTF]) : null;
-  S.signal = S.chartInd ? signalSummary(S.chartInd, { htfBias: v.htfBias }) : null;
+  S.signal = S.chartInd ? signalSummary(S.chartInd, { htfBias: v.ok ? v.htfBias : 0 }) : null;
   S.loadingPair = false;
 
   if (i0.cls === 'crypto' && !S.funding[i0.code]) {
     P.fetchFundingOI(i0.code).then((d) => {
-      if (d) { S.funding[i0.code] = d; S.fundingDataset = d; renderData(); if (S.view) loadPair(); }
-      else { S.fundingDataset = null; renderData(); }
+      if (!d) { S.fundingDataset = null; return; }
+      S.funding[i0.code] = d;
+      if (S.candlesPair !== i0.code) return;
+      S.fundingDataset = d;
+      loadPair(true);
     });
   }
-  S.fundingDataset = S.funding[i0.code] || null;
   store.saveSettings({ pair: i0.code, chartTF: S.settings.chartTF, verdictTF: tfV });
 
   renderPairBar();
@@ -829,13 +919,14 @@ async function scanAll() {
       const i0 = queue.shift();
       await scanOne(i0);
       done++;
-      if (done % 5 === 0) { renderPairBar(); }
+      if (done % 5 === 0) { renderPairBar(); refreshScreener(); }
     }
   };
   await Promise.all(Array.from({ length: 5 }, worker));
   S.scanning = false;
   S.scanAt = Date.now();
   renderPairBar();
+  renderData();
   renderVerdict();
   maybeRunEngine();
 }
@@ -855,7 +946,7 @@ async function scanOne(i0) {
   S.scan[i0.code] = {
     price: v.price, atr: v.atr, verdict: v.verdict, score: v.score, rsi: v.rsi,
     changePct: S.tickers[i0.code]?.changePct ?? null,
-    candles: a.candles.slice(-48), dec: i0.d, ts: Date.now(), tf,
+    candles: a.candles.slice(0, -1).slice(-72), dec: i0.d, ts: Date.now(), tf,
   };
 }
 
@@ -867,8 +958,9 @@ async function loadTickers() {
 async function loadContext() {
   const [fng, cal, news] = await Promise.all([P.fetchFearGreed(), P.fetchCalendar(), P.fetchNews()]);
   if (fng) S.fng = fng;
-  if (cal) S.calendar = cal;
+  if (cal && cal.events?.length) S.calendar = cal;
   if (news && news.items?.length) S.news = news;
+  S.contextTried = true;
   renderData();
 }
 
@@ -893,7 +985,7 @@ async function maybeRunEngine(force = false) {
   const due = now - (S.paper.lastRun || 0) >= PAPER.runMs;
   if (!force && !due) return;
   const market = buildMarket();
-  const minPairs = force ? 10 : 24;
+  const minPairs = force ? 10 : 20;
   if (Object.keys(market).length < minPairs) return; // tunggu pindaian cukup
   S.paperBusy = true;
   renderPaper();
@@ -908,12 +1000,18 @@ async function maybeRunEngine(force = false) {
   }
 }
 
-function resetPaper() {
-  if (!confirm('Reset Paper Trading? Saldo kembali $1.000 dan seluruh riwayat dihapus.')) return;
-  S.paper = ensurePaperState(null, S.paper.ruleVersion);
+async function resetPaper() {
+  const ok = await askConfirm(
+    'Reset Paper Trading?',
+    'Saldo kembali ke $1.000, seluruh posisi terbuka ditutup paksa, dan riwayat trade dihapus. Own Simulation tidak ikut terhapus.',
+    'Ya, reset',
+  );
+  if (!ok) return;
+  const ruleVersion = S.paper.ruleVersion;
+  S.paper = ensurePaperState(null, ruleVersion);
   savePaper();
   renderPaper();
-  toast('Paper Trading direset');
+  toast('Paper Trading direset ke $1.000');
 }
 
 // ---------------------------------------------------------------- own sim ticks
@@ -923,8 +1021,9 @@ function tickOwn() {
   for (const [code, t] of Object.entries(S.tickers)) if (t?.price) prices[code] = t.price;
   const candles = {};
   for (const sim of S.own.sims) {
-    const c = S.candlesByTF[S.settings.chartTF];
-    if (sim.pair === S.settings.pair && c) candles[sim.pair] = c;
+    const sc = S.scan[sim.pair];
+    if (sc?.candles?.length) candles[sim.pair] = sc.candles;
+    if (sim.pair === S.settings.pair && S.candlesByTF[S.settings.chartTF]) candles[sim.pair] = S.candlesByTF[S.settings.chartTF];
   }
   const closed = tickSims(S.own, prices, candles);
   if (closed.length) { saveOwn(); renderOwn(); }
@@ -952,7 +1051,6 @@ document.addEventListener('click', (e) => {
     case 'toggleInd': {
       S.settings.indicators = { ...S.settings.indicators, [val]: !S.settings.indicators[val] };
       store.saveSettings({ indicators: S.settings.indicators });
-      S.openInd = $('#indDrawer')?.open;
       renderData();
       break;
     }
@@ -960,7 +1058,7 @@ document.addEventListener('click', (e) => {
     case 'copySetup': {
       const txt = S.view?.setup?.setupText;
       if (!txt) return toast('Belum ada setup untuk disalin');
-      navigator.clipboard?.writeText(txt).then(() => toast('Setup disalin ke clipboard')).catch(() => toast('Clipboard tidak tersedia'));
+      copyText(txt).then((ok) => toast(ok ? 'Setup disalin ke clipboard' : 'Clipboard tidak tersedia di perangkat ini'));
       break;
     }
     case 'goSetup': $('#panel-setup').scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
@@ -968,6 +1066,7 @@ document.addEventListener('click', (e) => {
       S.paper.ruleVersion = val; savePaper(); renderPaper(); loadPair();
       toast(`Aturan ${val} dipilih`);
       break;
+    case 'retryPair': loadPair(true); break;
     case 'runEngine': maybeRunEngine(true); break;
     case 'resetPaper': resetPaper(); break;
     case 'ownMode': S.own.mode = val; saveOwn(); renderOwn(); break;
@@ -1051,12 +1150,24 @@ const spy = new IntersectionObserver((entries) => {
 }, { rootMargin: '-30% 0px -60% 0px' });
 sections.forEach(s => { const el = $('#panel-' + s); if (el) spy.observe(el); });
 
+// simpan status buka/tutup sub-panel supaya tidak menutup sendiri saat data diperbarui
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!d || d.tagName !== 'DETAILS' || !d.dataset.drawer) return;
+  S.drawers = { ...S.drawers, [d.dataset.drawer]: d.open };
+}, true);
+
 // resize → redraw
 let rt = null;
 window.addEventListener('resize', () => {
   clearTimeout(rt);
-  rt = setTimeout(() => { renderData(); renderSetup(); }, 180);
+  rt = setTimeout(() => { syncTopbarHeight(); renderData(); renderSetup(); }, 180);
 });
+
+function syncTopbarHeight() {
+  const h = $('.topbar')?.getBoundingClientRect().height || 56;
+  document.documentElement.style.setProperty('--topbar-h', Math.round(h) + 'px');
+}
 
 // ---------------------------------------------------------------- boot
 (async function boot() {
@@ -1070,6 +1181,7 @@ window.addEventListener('resize', () => {
   setInterval(tickClock, 1000);
 
   window.__S = S;
+  syncTopbarHeight();
   window.__runEngine = () => maybeRunEngine(true);
   await loadPair();
   loadTickers();

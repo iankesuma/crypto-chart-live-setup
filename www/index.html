@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#080b10">
 <meta name="description" content="Crypto Chart & Live Setup — 40 instrumen, 25 indikator, Verdict −100 s/d +100, Setup ATR, Paper Trading v3 tiap 5 menit, Own Simulation.">
 <title>Crypto Chart & Live Setup</title>
@@ -15,8 +15,8 @@
 
 <header class="topbar">
   <div class="brand">
-    <b>CRYPTO CHART <i>&amp;</i> LIVE SETUP</b>
-    <span>40 INSTRUMEN · 25 INDIKATOR · VERDICT ±100</span>
+    <b>CRYPTO CHART <i>·</i> LIVE SETUP</b>
+    <span>40 INSTR · 25 IND · VERDICT ±100</span>
   </div>
   <div class="hdr-right">
     <div class="clock"><em id="mktstatus">—</em><span id="clock">--:--:--</span></div>
@@ -84,6 +84,16 @@
   </p>
 </main>
 
+<div id="modal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h4 id="modalTitle">Konfirmasi</h4>
+    <p id="modalText"></p>
+    <div class="modal-actions">
+      <button class="btn" data-modal="cancel">Batal</button>
+      <button class="btn primary" id="modalOk" data-modal="ok">Ya, lanjut</button>
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 <script type="module" src="js/ui/app.js"></script>
 </body>

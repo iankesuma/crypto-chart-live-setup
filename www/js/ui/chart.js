@@ -23,8 +23,8 @@ function fitCanvas(canvas, height) {
 
 function fmtPrice(v, dec) {
   if (v == null || !Number.isFinite(v)) return '—';
-  if (Math.abs(v) >= 1000) return v.toLocaleString('en-US', { minimumFractionDigits: dec > 2 ? 2 : dec, maximumFractionDigits: dec > 2 ? 2 : dec });
-  return v.toFixed(dec);
+  const d = Math.abs(v) >= 1000 && dec > 2 ? 2 : dec;
+  return v.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 
 export function drawChart(canvas, opts) {
@@ -34,7 +34,8 @@ export function drawChart(canvas, opts) {
   } = opts;
   if (!candles || !candles.length) return;
   const { ctx, w, h } = fitCanvas(canvas, height);
-  const padR = 56, padL = 2, padT = 8, padB = 18;
+  let padR = 56;
+  const padL = 2, padT = 8, padB = 18;
   const volH = 28;
   const chartH = h - padT - padB - volH - 6;
   const view = candles.slice(-count);
@@ -56,13 +57,20 @@ export function drawChart(canvas, opts) {
   let min = Math.min(...hlRange), max = Math.max(...hlRange);
   const pad = (max - min) * 0.08 || max * 0.01;
   min -= pad; max += pad;
+
+  // lebar area label harga = lebar teks terpanjang (supaya 59.821,25 tidak terpotong)
+  ctx.font = '10px ui-monospace, monospace';
+  let lw = 0;
+  for (let k = 0; k <= 5; k++) lw = Math.max(lw, ctx.measureText(fmtPrice(min + ((max - min) * k) / 5, dec)).width);
+  padR = Math.max(44, Math.min(86, Math.ceil(lw) + 16));
+
   const plotW = w - padL - padR;
   const cw = plotW / n;
   const y = (p) => padT + chartH - ((p - min) / (max - min)) * chartH;
   const x = (i) => padL + i * cw + cw / 2;
 
   // grid + label harga
-  ctx.font = '9px ui-monospace, monospace';
+  ctx.font = '10px ui-monospace, monospace';
   ctx.textAlign = 'left';
   const steps = 5;
   for (let i = 0; i <= steps; i++) {
@@ -84,7 +92,7 @@ export function drawChart(canvas, opts) {
     ctx.restore();
     if (text) {
       ctx.fillStyle = color; ctx.globalAlpha = .9;
-      ctx.font = '8px ui-monospace, monospace';
+      ctx.font = '9.5px ui-monospace, monospace';
       ctx.fillText(text, padL + 2, y(price) - 2);
       ctx.globalAlpha = 1;
     }
@@ -186,32 +194,54 @@ export function drawChart(canvas, opts) {
     ctx.fillRect(x(i) - bodyW / 2, volTop + (volH - 4) - bh, bodyW, bh);
   }
 
-  // tangga setup (panel The Setup)
+  // tangga setup (panel The Setup) — label dijaga tidak saling menimpa
   if (setup) {
-    const drawLevel = (price, color, text, thick = 1.5) => {
-      const yy = y(price);
-      ctx.save();
-      ctx.strokeStyle = color; ctx.lineWidth = thick;
-      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
-      ctx.fillStyle = color;
-      const txt = `${text} ${fmtPrice(price, dec)}`;
-      ctx.font = 'bold 8.5px ui-monospace, monospace';
-      const tw = ctx.measureText(txt).width + 8;
-      ctx.globalAlpha = .92;
-      ctx.fillRect(w - padR - tw + 2, yy - 9, tw, 13);
-      ctx.fillStyle = '#0b0e13';
-      ctx.fillText(txt, w - padR - tw + 6, yy + 1);
-      ctx.restore();
-    };
-    // zona entry
     const zy1 = y(setup.zone.high), zy2 = y(setup.zone.low);
     ctx.fillStyle = 'rgba(240,185,11,.09)';
     ctx.fillRect(padL, zy1, plotW, Math.max(2, zy2 - zy1));
-    drawLevel(setup.tp3, COL.tp, 'TP3', 1);
-    drawLevel(setup.tp2, COL.tp, 'TP2', 1);
-    drawLevel(setup.tp1, COL.tp, 'TP1', 1);
-    drawLevel(setup.entry, COL.entry, 'ENTRY', 2);
-    drawLevel(setup.sl, COL.sl, 'SL', 1.2);
+
+    const lv = [
+      { p: setup.tp3, c: COL.tp, t: 'TP3', w: 1 },
+      { p: setup.tp2, c: COL.tp, t: 'TP2', w: 1 },
+      { p: setup.tp1, c: COL.tp, t: 'TP1', w: 1 },
+      { p: setup.entry, c: COL.entry, t: 'ENTRY', w: 2 },
+      { p: setup.sl, c: COL.sl, t: 'SL', w: 1.2 },
+    ].map(o => ({ ...o, y0: y(o.p), ly: y(o.p) }));
+
+    for (const o of lv) {
+      ctx.save();
+      ctx.strokeStyle = o.c; ctx.lineWidth = o.w; ctx.globalAlpha = o.t === 'ENTRY' ? 1 : .8;
+      ctx.beginPath(); ctx.moveTo(padL, o.y0); ctx.lineTo(w - padR, o.y0); ctx.stroke();
+      ctx.restore();
+    }
+
+    const gap = 14.5;
+    const sorted = [...lv].sort((a, b) => a.ly - b.ly);
+    for (let k = 1; k < sorted.length; k++) {
+      if (sorted[k].ly - sorted[k - 1].ly < gap) sorted[k].ly = sorted[k - 1].ly + gap;
+    }
+    const bottomLimit = padT + chartH;
+    const spill = sorted[sorted.length - 1].ly - bottomLimit;
+    if (spill > 0) for (const o of sorted) o.ly -= spill;
+
+    ctx.font = 'bold 9.5px ui-monospace, monospace';
+    for (const o of lv) {
+      const txt = `${o.t} ${fmtPrice(o.p, dec)}`;
+      const tw = ctx.measureText(txt).width + 8;
+      const x0 = w - padR - tw + 2;
+      if (Math.abs(o.ly - o.y0) > 0.5) {
+        ctx.save();
+        ctx.strokeStyle = o.c; ctx.globalAlpha = .55; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(w - padR, o.y0); ctx.lineTo(w - padR + 4, o.y0); ctx.lineTo(w - padR + 4, o.ly); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.globalAlpha = .96;
+      ctx.fillStyle = o.c;
+      ctx.fillRect(x0, o.ly - 9, tw, 15);
+      ctx.fillStyle = '#0b0e13';
+      ctx.fillText(txt, x0 + 4, o.ly + 2);
+      ctx.globalAlpha = 1;
+    }
   }
 
   // crosshair
@@ -223,7 +253,7 @@ export function drawChart(canvas, opts) {
     ctx.restore();
     const c = view[i];
     const txt = `${fmtPrice(c.c, dec)}  O ${fmtPrice(c.o, dec)} H ${fmtPrice(c.h, dec)} L ${fmtPrice(c.l, dec)}`;
-    ctx.font = '9px ui-monospace, monospace';
+    ctx.font = '10px ui-monospace, monospace';
     const tw = ctx.measureText(txt).width + 10;
     ctx.fillStyle = 'rgba(20,26,36,.95)';
     ctx.fillRect(padL, padT, tw, 14);
@@ -234,7 +264,7 @@ export function drawChart(canvas, opts) {
   // label pair
   if (label) {
     ctx.fillStyle = 'rgba(139,151,168,.75)';
-    ctx.font = 'bold 9px ui-monospace, monospace';
+    ctx.font = 'bold 10px ui-monospace, monospace';
     ctx.fillText(label, padL + 3, padT + (canvas._cross != null ? 26 : 10));
   }
 
@@ -257,7 +287,7 @@ export function drawRsiMini(canvas, rsiArr, height = 56) {
   [30, 70].forEach(lv => {
     ctx.strokeStyle = 'rgba(139,151,168,.35)'; ctx.setLineDash([2, 3]);
     ctx.beginPath(); ctx.moveTo(0, y(lv)); ctx.lineTo(w, y(lv)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#5d6877'; ctx.font = '8px ui-monospace, monospace'; ctx.fillText(String(lv), 1, y(lv) - 2);
+    ctx.fillStyle = '#5d6877'; ctx.font = '9.5px ui-monospace, monospace'; ctx.fillText(String(lv), 1, y(lv) - 2);
   });
   const bw = w / n;
   for (let i = 0; i < n; i++) {

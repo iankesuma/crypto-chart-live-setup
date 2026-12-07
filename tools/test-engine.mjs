@@ -170,5 +170,84 @@ ok(s.window === 'golden', `07:30 WIB → jendela emas (${s.label})`);
 const s2b = sessionInfo(Date.parse('2026-12-07T22:00:00+07:00'));
 ok(s2b.window === 'worst', `22:00 WIB → jendela terburuk (${s2b.label})`);
 
+
+console.log('\n=== 9. REGRESI: candle usang, harga live, aturan terkunci, recovery ===');
+const filler2 = (n = 6) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`W${i}USDT`, { price: 50, atr: 1, verdict: 'TUNGGU', score: 3, candles: [], dec: 2 }]));
+const mk = (over) => ({ ...filler2(), ...over });
+
+// 9a. candle lama (sebelum entry) tidak boleh memicu TP1 — dulu memicu karena ada fallback candle terakhir
+{
+  const st = newPaperState('v3');
+  const t0 = 5_000_000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1000, atr: 10, verdict: 'LONG', score: 60, candles: [{ t: t0 - 60000, o: 1000, h: 1005, l: 995, c: 1000 }], dec: 2 } }), { now: t0 });
+  const pos = st.positions[0];
+  ok(!!pos, 'posisi dibuka untuk uji candle usang');
+  const t1 = t0 + 300000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1000, atr: 10, verdict: 'LONG', score: 60, candles: [{ t: t0 - 3600000, o: 1000, h: 1012, l: 995, c: 1005 }], dec: 2 } }), { now: t1 });
+  ok(!pos.tp1Hit, 'candle sebelum entry diabaikan (tidak ada phantom TP1)');
+  ok(Math.abs(pos.qtyOpen - pos.qty) < 1e-9, 'kuantitas belum berkurang');
+}
+
+// 9b. sentuhan harga live menutup TP1 (mesin 5 menit)
+{
+  const st = newPaperState('v3');
+  const t0 = 6_000_000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1000, atr: 10, verdict: 'LONG', score: 60, candles: [], dec: 2 } }), { now: t0 });
+  const pos = st.positions[0];
+  const t1 = t0 + 300000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1011, atr: 10, verdict: 'LONG', score: 60, candles: [], dec: 2 } }), { now: t1 });
+  ok(pos.tp1Hit, 'harga live 1011 menyentuh TP1 1010');
+  ok(pos.beMoved, 'SL pindah ke break-even setelah TP1 (v3)');
+  ok(pos.realized > 0, `amankan sebagian di TP1 (realized $${pos.realized.toFixed(2)})`);
+}
+
+// 9c. mengganti aturan global tidak mengubah pengelolaan posisi lama
+{
+  const st = newPaperState('v3');
+  const t0 = 7_000_000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1000, atr: 10, verdict: 'LONG', score: 60, candles: [], dec: 2 } }), { now: t0, ruleVersion: 'v3' });
+  const pos = st.positions[0];
+  // pengguna memilih v1 di UI, padahal posisi lahir di v3
+  cyclePaper(st, mk({ BTCUSDT: { price: 1012, atr: 10, verdict: 'LONG', score: 60, candles: [], dec: 2 } }), { now: t0 + 300000, ruleVersion: 'v1' });
+  ok(pos.beMoved, 'posisi v3 tetap memakai aturan v3 (BE aktif) meski UI pindah ke v1');
+  ok(pos.realized > 0, 'partial close 65% tetap terjadi sesuai aturan posisi');
+}
+
+// 9d. recovery saat verdict berbalik: hanya leg COUNTER, dan cooldown menahan posisi utama baru
+{
+  const st = newPaperState('v3');
+  const t0 = 8_000_000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1000, atr: 10, verdict: 'LONG', score: 60, candles: [], dec: 2 } }), { now: t0 });
+  const t1 = t0 + 300000;
+  const rep = cyclePaper(st, mk({ BTCUSDT: { price: 985, atr: 10, verdict: 'SHORT', score: -50, candles: [], dec: 2 } }), { now: t1 });
+  const legs = st.positions.map(p => p.kind);
+  ok(st.history.some(h => h.result === 'SL'), 'posisi LONG kena SL');
+  ok(legs.length === 1 && legs[0] === 'recovery_counter', `hanya COUNTER yang dibuka (legs: ${legs.join(',') || 'kosong'})`);
+  ok(rep.skipped.some(x => /cooldown/i.test(x.why)), 'posisi utama baru ditahan cooldown pasca-SL');
+}
+
+// 9e. recovery saat verdict masih searah: COUNTER + RE-ENTRY (55/45)
+{
+  const st = newPaperState('v3');
+  const t0 = 9_000_000;
+  cyclePaper(st, mk({ BTCUSDT: { price: 1000, atr: 10, verdict: 'LONG', score: 60, candles: [], dec: 2 } }), { now: t0 });
+  cyclePaper(st, mk({ BTCUSDT: { price: 985, atr: 10, verdict: 'LONG', score: 45, candles: [], dec: 2 } }), { now: t0 + 300000 });
+  const kinds = st.positions.map(p => p.kind).sort();
+  ok(kinds.length === 2, `dua leg recovery (${kinds.join('+')})`);
+  const total = st.positions.reduce((a, p) => a + p.riskAmount, 0);
+  const expect = st.balance * PAPER.riskPct;
+  ok(Math.abs(total - expect) < expect * 0.02, `total risiko recovery ≈ 1% saldo ($${total.toFixed(2)} vs $${expect.toFixed(2)})`);
+}
+
+// 9f. own sim menutup otomatis pair yang tidak sedang dibuka
+{
+  const own = ensureOwnState({ capital: 100 });
+  startSim(own, { pair: 'ETHUSDT', dir: 1, entry: 100, atr: 2, dec: 2 });
+  const sim = own.sims[0];
+  const closed = tickSims(own, { ETHUSDT: 94 }, { ETHUSDT: [{ t: Date.now() + 1000, o: 100, h: 100.5, l: 96.5, c: 94 }] });
+  ok(closed.length === 1 && closed[0].result === 'SL', 'own sim ETH tertutup otomatis di SL walau pair lain yang dibuka');
+  ok(own.sims.length === 0 && own.history.length === 1, 'simulasi pindah ke riwayat');
+}
+
 console.log(`\n=== HASIL: ${fails === 0 ? 'SEMUA LULUS' : fails + ' GAGAL'} ===\n`);
 process.exit(fails ? 1 : 0);

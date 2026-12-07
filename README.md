@@ -11,8 +11,16 @@ bisa diuji dengan `node tools/test-engine.mjs`.
 
 ## APK
 
-Rilis: **[Crypto Chart & Live Setup v1.0.1](https://github.com/iankesuma/crypto-chart-live-setup/releases/latest)**
-(`crypto-chart-live-setup-v1.0.1.apk`, ±4,1 MB, `applicationId id.almabrur.cryptochart`, minSdk 23 / Android 6+).
+Rilis: **[Crypto Chart & Live Setup v1.0.2](https://github.com/iankesuma/crypto-chart-live-setup/releases/latest)**
+(`crypto-chart-live-setup-v1.0.2.apk`, ±4,1 MB, `applicationId id.almabrur.cryptochart`, minSdk 23 / Android 6+).
+
+### Riwayat versi
+- **v1.0.2** — audit mendalam + 17 perbaikan perilaku & 12 perbaikan tampilan
+  (balapan pemuatan pair, phantom fill SL/TP, aturan posisi terkunci, state error,
+  label chart bertumpuk, target sentuh 44 px, kontras, format angka `id-ID`, modal konfirmasi).
+  Rincian: [`docs/AUDIT-v1.0.2.md`](docs/AUDIT-v1.0.2.md).
+- v1.0.1 — lebar kolom skor screener, tombol & filter favorit.
+- v1.0.0 — rilis pertama.
 Build otomatis oleh GitHub Actions pada setiap push ke `main` (artefak) dan setiap tag `v*` (rilis).
 
 ## Struktur
