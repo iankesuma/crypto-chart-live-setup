@@ -100,12 +100,21 @@ function renderPairBar() {
   const chEl = $('#curChange');
   chEl.textContent = ch != null ? `${pct(ch)} · 24j` : (S.loadingPair ? 'memuat…' : '—');
   chEl.className = dirCls(ch);
+  const favBtn = $('#btnFav');
+  if (favBtn) {
+    const on = S.favorites.includes(i0.code);
+    favBtn.style.color = on ? '#f0b90b' : '#5d6877';
+    favBtn.style.borderColor = on ? 'rgba(240,185,11,.5)' : '';
+    favBtn.textContent = on ? '★' : '☆';
+  }
 
-  const filters = [['all', 'Semua'], ...Object.values(CLASSES).map(c => [c.id, c.label])];
+  const filters = [['all', 'Semua'], ['fav', '★ Favorit'], ...Object.values(CLASSES).map(c => [c.id, c.label])];
   $('#classFilters').innerHTML = filters.map(([id, label]) =>
     `<button class="fchip ${S.classFilter === id ? 'on' : ''}" data-act="class" data-val="${id}">${label}</button>`).join('');
 
-  const list = S.classFilter === 'all' ? INSTRUMENTS : byClass(S.classFilter);
+  const list = S.classFilter === 'all' ? INSTRUMENTS
+    : S.classFilter === 'fav' ? INSTRUMENTS.filter(i => S.favorites.includes(i.code))
+    : byClass(S.classFilter);
   $('#pairStrip').innerHTML = list.map(i => {
     const c = S.tickers[i.code]?.changePct ?? S.scan[i.code]?.changePct;
     const v = S.scan[i.code]?.verdict;
@@ -846,7 +855,7 @@ async function scanOne(i0) {
   S.scan[i0.code] = {
     price: v.price, atr: v.atr, verdict: v.verdict, score: v.score, rsi: v.rsi,
     changePct: S.tickers[i0.code]?.changePct ?? null,
-    candles: a.candles.slice(-4), dec: i0.d, ts: Date.now(), tf,
+    candles: a.candles.slice(-48), dec: i0.d, ts: Date.now(), tf,
   };
 }
 
@@ -1019,11 +1028,15 @@ $('#btnRefresh').addEventListener('click', async (e) => {
   toast('Data dimuat ulang');
 });
 
-$('#btnPairPicker').addEventListener('click', () => {
+$('#btnFav').addEventListener('click', () => {
   const cur = S.favorites.includes(S.settings.pair);
   S.favorites = store.toggleFavorite(S.settings.pair);
   renderPairBar();
   toast(cur ? `${S.settings.pair} dilepas dari favorit` : `${S.settings.pair} ditandai favorit ★`);
+});
+$('#btnPairPicker').addEventListener('click', () => {
+  S.classFilter = S.classFilter === 'fav' ? 'all' : 'fav';
+  renderPairBar();
 });
 
 // scroll spy
