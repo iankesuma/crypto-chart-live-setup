@@ -1,0 +1,35 @@
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Build output
+dist/
+build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Gradle / Android lokal
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+.gradle/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+*.log
+
+# Scratch
+tmp/
+*.zip

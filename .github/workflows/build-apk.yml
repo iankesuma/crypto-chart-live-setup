@@ -1,0 +1,78 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Capacitor sync (www -> android assets)
+        run: npx cap sync android
+
+      - name: Pastikan Android SDK platform 35
+        run: |
+          SDKMAN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMAN" ]; then yes | "$SDKMAN" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true; fi
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Name APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk crypto-chart-live-setup-v1.0.0.apk
+
+      - name: Verify APK contents
+        run: |
+          python3 - <<'PY'
+          import zipfile, os
+          apk = 'crypto-chart-live-setup-v1.0.0.apk'
+          z = zipfile.ZipFile(apk)
+          names = z.namelist()
+          assert 'assets/public/index.html' in names, 'index.html hilang dari APK'
+          assert any(n.endswith('js/ui/app.js') for n in names), 'app.js hilang'
+          assert any(n.endswith('css/app.css') for n in names), 'app.css hilang'
+          mf = z.read('AndroidManifest.xml')
+          assert 'INTERNET'.encode('utf-16-le') in mf, 'izin INTERNET hilang'
+          assert 'usesCleartextTraffic'.encode('utf-16-le') in mf, 'usesCleartextTraffic hilang'
+          print('APK OK:', len(names), 'entri,', round(os.path.getsize(apk)/1e6, 2), 'MB')
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crypto-chart-apk
+          path: crypto-chart-live-setup-v1.0.0.apk
+          if-no-files-found: error
+
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: crypto-chart-live-setup-v1.0.0.apk
+          name: Crypto Chart & Live Setup ${{ github.ref_name }}

@@ -1,0 +1,19 @@
+{
+  "name": "crypto-chart-live-setup",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Crypto Chart & Live Setup — 40 instrumen, 25 indikator, Verdict -100..+100, Paper Trading v3 tiap 5 menit, Own Simulation",
+  "scripts": {
+    "test": "node tools/test-engine.mjs",
+    "scan": "node tools/scan.mjs",
+    "cap:sync": "cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  }
+}

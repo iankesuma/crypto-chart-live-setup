@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Crypto Chart</string>
+    <string name="title_activity_main">Crypto Chart</string>
+    <string name="package_name">id.almabrur.cryptochart</string>
+    <string name="custom_url_scheme">id.almabrur.cryptochart</string>
+</resources>

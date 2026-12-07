@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080b10">
+<meta name="description" content="Crypto Chart & Live Setup — 40 instrumen, 25 indikator, Verdict −100 s/d +100, Setup ATR, Paper Trading v3 tiap 5 menit, Own Simulation.">
+<title>Crypto Chart & Live Setup</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <b>CRYPTO CHART <i>&amp;</i> LIVE SETUP</b>
+    <span>40 INSTRUMEN · 25 INDIKATOR · VERDICT ±100</span>
+  </div>
+  <div class="hdr-right">
+    <div class="clock"><em id="mktstatus">—</em><span id="clock">--:--:--</span></div>
+    <button class="iconbtn" id="btnRefresh" aria-label="Muat ulang">⟳</button>
+  </div>
+</header>
+
+<div class="pairbar">
+  <div class="pairline">
+    <button class="pairsel" id="btnPairPicker">
+      <span id="curPair">BTCUSDT</span>
+      <span class="cls" id="curClass">KRIPTO</span>
+    </button>
+    <div class="pairprice">
+      <b id="curPrice">—</b>
+      <span id="curChange">—</span>
+    </div>
+  </div>
+  <div class="filters" id="classFilters"></div>
+  <div class="pairstrip" id="pairStrip"></div>
+  <div class="breadth" id="breadth"></div>
+  <div class="glstrip" id="glStrip"></div>
+</div>
+
+<nav class="jumpnav" id="jumpnav">
+  <button class="jbtn on" data-go="data"><em>01</em>Data</button>
+  <button class="jbtn" data-go="verdict"><em>02</em>Verdict</button>
+  <button class="jbtn" data-go="setup"><em>03</em>Setup</button>
+  <button class="jbtn" data-go="paper"><em>04</em>Paper</button>
+  <button class="jbtn" data-go="own"><em>05</em>Own Sim</button>
+</nav>
+
+<main>
+  <section class="panel" id="panel-data">
+    <div class="phead"><span class="num">01</span><h2>Data</h2><span class="q">apa yang sedang terjadi?</span></div>
+    <div id="dataBody"></div>
+  </section>
+
+  <section class="panel" id="panel-verdict">
+    <div class="phead"><span class="num">02</span><h2>Verdict</h2><span class="q">jadi masuk atau tidak, ke arah mana?</span></div>
+    <div id="verdictBody"></div>
+  </section>
+
+  <section class="panel" id="panel-setup">
+    <div class="phead"><span class="num">03</span><h2>The Setup</h2><span class="q">di harga berapa, sejauh apa risikonya?</span></div>
+    <div id="setupBody"></div>
+  </section>
+
+  <section class="panel" id="panel-paper">
+    <div class="phead"><span class="num">04</span><h2>Paper Trading</h2><span class="q">bagaimana hasil keputusan mesin?</span></div>
+    <div id="paperBody"></div>
+  </section>
+
+  <section class="panel" id="panel-own">
+    <div class="phead"><span class="num">05</span><h2>Own Simulation</h2><span class="q">kalau saya masuk sendiri, hasilnya?</span></div>
+    <div id="ownBody"></div>
+  </section>
+
+  <p class="footnote">
+    Alat bantu analisa dan simulasi — bukan nasihat keuangan, bukan rekomendasi beli/jual.
+    Paper Trading memakai uang virtual dengan eksekusi ideal (tanpa slippage/spread/biaya).
+    Win rate ±⅓ adalah normal untuk strategi payoff asimetris; baca PnL dan R, bukan persen menang.
+    Data: Binance (kripto), Yahoo Finance (forex/emas/IDX), Alternative.me, ForexFactory, Cointelegraph/CoinDesk.
+  </p>
+</main>
+
+<div id="toast"></div>
+<script type="module" src="js/ui/app.js"></script>
+</body>
+</html>

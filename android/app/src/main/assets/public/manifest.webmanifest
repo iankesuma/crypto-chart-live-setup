@@ -1,0 +1,14 @@
+{
+  "name": "Crypto Chart & Live Setup",
+  "short_name": "CryptoChart",
+  "description": "40 instrumen, 25 indikator, Verdict −100..+100, Setup ATR, Paper Trading v3 tiap 5 menit, Own Simulation.",
+  "start_url": "index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080b10",
+  "theme_color": "#080b10",
+  "lang": "id",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
