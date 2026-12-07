@@ -1,6 +1,6 @@
 {
   "name": "crypto-chart-live-setup",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Crypto Chart & Live Setup — 40 instrumen, 25 indikator, Verdict -100..+100, Paper Trading v3 tiap 5 menit, Own Simulation",

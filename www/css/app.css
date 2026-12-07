@@ -267,11 +267,11 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 .scrollbox { max-height: 340px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .pairrow { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .pairrow:last-child { border-bottom: none; }
-.pairrow .code { font-weight: 700; width: 66px; }
-.pairrow .rsi { font-family: var(--mono); font-size: 12px; width: 44px; text-align: right; }
+.pairrow .code { font-weight: 700; width: 62px; }
+.pairrow .rsi { font-family: var(--mono); font-size: 12px; width: 40px; text-align: right; }
 .pairrow .barwrap { flex: 1; height: 4px; background: var(--card2); border-radius: 3px; overflow: hidden; }
 .pairrow .barwrap i { display: block; height: 100%; }
-.pairrow .sc { font-family: var(--mono); font-size: 10.5px; width: 40px; text-align: right; }
+.pairrow .sc { font-family: var(--mono); font-size: 10.5px; width: 54px; text-align: right; }
 
 .news { display: flex; flex-direction: column; gap: 8px; }
 .newsitem { display: flex; gap: 8px; font-size: 11.5px; line-height: 1.35; }

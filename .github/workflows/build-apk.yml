@@ -13,6 +13,7 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     env:
+      APP_VERSION: 1.0.1
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
@@ -46,13 +47,13 @@ jobs:
           ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Name APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk crypto-chart-live-setup-v1.0.0.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk crypto-chart-live-setup-v${{ env.APP_VERSION }}.apk
 
       - name: Verify APK contents
         run: |
           python3 - <<'PY'
           import zipfile, os
-          apk = 'crypto-chart-live-setup-v1.0.0.apk'
+          apk = 'crypto-chart-live-setup-v${{ env.APP_VERSION }}.apk'
           z = zipfile.ZipFile(apk)
           names = z.namelist()
           assert 'assets/public/index.html' in names, 'index.html hilang dari APK'
@@ -67,12 +68,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: crypto-chart-apk
-          path: crypto-chart-live-setup-v1.0.0.apk
+          path: crypto-chart-live-setup-v${{ env.APP_VERSION }}.apk
           if-no-files-found: error
 
       - name: Publish release asset
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: crypto-chart-live-setup-v1.0.0.apk
+          files: crypto-chart-live-setup-v${{ env.APP_VERSION }}.apk
           name: Crypto Chart & Live Setup ${{ github.ref_name }}
